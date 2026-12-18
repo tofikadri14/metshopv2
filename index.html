@@ -19,7 +19,7 @@ main{max-width:1240px;margin:0 auto;padding:14px}html[data-fw="1"] main{max-widt
 .kpi small{color:var(--mu)}.kpi b{display:block;font-size:19px;margin:2px 0}.up{color:var(--g)}.dn{color:var(--r)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px}.grid .card{margin:0}canvas{max-height:260px}
 .tw{overflow-x:auto}.sk{position:sticky;z-index:2;background:var(--card)}th.sk{z-index:3}.sk2{box-shadow:2px 0 0 var(--bd)}table{border-collapse:collapse;width:100%;white-space:nowrap}th,td{padding:6px 9px;border-bottom:1px solid var(--bd);text-align:left}th{cursor:pointer;color:var(--mu);font-weight:600;font-size:12px}td.n,th.n{text-align:right}
-.bg{padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}.WINNER,.SCALE{background:var(--g)}.MONITOR,.MAINTAIN,.OPTIMIZE{background:var(--o)}.LOSER,.STOP,.MATIKAN{background:var(--r)}.INSUFFICIENT,.NOADS,.TUNGGU{background:#94a3b8}
+.bg{padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;color:#fff}.WINNER,.SCALE{background:var(--g)}.MONITOR,.MAINTAIN,.OPTIMIZE{background:var(--o)}.LOSER,.STOP,.MATIKAN{background:var(--r)}.INSUFFICIENT,.NOADS,.TUNGGU{background:#94a3b8}.TAHAN{background:#1c4fa1}
 ul.i{margin:0;padding-left:18px}ul.i li{margin:4px 0}.mu{color:var(--mu)}.sec{display:none}.sec.on{display:block}
 .pg{display:flex;gap:8px;align-items:center;margin-top:8px}.drop{border:2px dashed var(--bd);border-radius:12px;padding:22px;text-align:center}
 .f{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px}.f label{display:block;font-size:12px;color:var(--mu)}
@@ -72,7 +72,7 @@ td{padding:10px 12px}tr:last-child td{border-bottom:0}
 tbody tr:hover td,tr:hover>td{background:var(--hv)}tr:hover>td.sk{background:var(--hv)}th.sk{background:var(--hv)}
 td b,td:first-child{font-weight:600}
 .bg{padding:3px 10px;font-weight:700;letter-spacing:.2px}
-.WINNER,.SCALE{background:rgba(18,161,92,.14);color:var(--g)}.MONITOR,.MAINTAIN,.OPTIMIZE{background:rgba(232,137,12,.16);color:var(--o)}.LOSER,.STOP,.MATIKAN{background:rgba(229,72,77,.14);color:var(--r)}.INSUFFICIENT,.NOADS,.TUNGGU{background:rgba(100,116,139,.16);color:var(--mu)}
+.WINNER,.SCALE{background:rgba(18,161,92,.14);color:var(--g)}.MONITOR,.MAINTAIN,.OPTIMIZE{background:rgba(232,137,12,.16);color:var(--o)}.LOSER,.STOP,.MATIKAN{background:rgba(229,72,77,.14);color:var(--r)}.INSUFFICIENT,.NOADS,.TUNGGU{background:rgba(100,116,139,.16);color:var(--mu)}.TAHAN{background:rgba(28,79,161,.15);color:#1c4fa1}
 .up,.dn{font-weight:600}ul.i li::marker{color:var(--pr)}
 h3{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--mu)}
 .drop{background:var(--prs);border-radius:16px;border-color:var(--pr)}
@@ -93,6 +93,109 @@ body.nv .sb{transform:none}body.nv .scrim{display:block;position:fixed;inset:0;b
 <div id="v-info" class="sec"></div><div id="v-imp" class="sec"></div><div id="v-set" class="sec"></div><div id="v-fin" class="sec"></div>
 </main></div></div>
 <script>
+/* Aturan keputusan iklan dari Metshop (vendor/rules.js) */
+/* Aturan keputusan iklan affiliate: dipakai bersama oleh Metshop (browser) dan tab Affiliate Tapmetz (server). */
+(function (root) {
+  // angka bawaan resmi (dipakai Metshop + bot). RK = kunci aturan yang di-reset oleh tombol "Kembalikan ke aturan default".
+  const DEF = {
+    roi: 40, minSpend: 5000, minDays: 3, offDays: 3, stopSpend: 50000, tax: 7.5, taxM: 2, taxB: [[0, 2.5], [60000000, 7.5], [250000000, 12.5], [500000000, 15], [5000000000, 17.5]], cpc: 120,
+    fDays: 5, fDayRoi: 40, fRoi: 25,
+    d1On: true, d1Spend: 5000, d1Roi: -95,
+    tgOn: true, tgRoi: -90, tgSpend: 5000,
+    asOn: true, asSpend: 35000, asRoi: -90,
+    trOn: true, trMin: 5,
+    cpcOn: true, cpcRoi: 25, cpcDays: 3,
+    reOn: true, reRoi: 25, reProfit: 20000, reDays: 3, reAny: true,
+  };
+  const RK = ['offDays', 'minSpend', 'd1On', 'd1Spend', 'd1Roi', 'tgOn', 'tgRoi', 'tgSpend', 'asOn', 'asSpend', 'asRoi', 'trOn', 'trMin', 'roi', 'fDays', 'fDayRoi', 'fRoi', 'stopSpend', 'cpcOn', 'cpcRoi', 'cpcDays', 'cpc', 'reOn', 'reRoi', 'reProfit', 'reDays', 'reAny'];
+  const rp = (n) => Math.round(+n || 0).toLocaleString('id-ID');
+  const R = (x) => Math.round(x) + '%';
+
+  /* days: [{d, sp, c (komisi kotor), lc}] urut per tanggal, hanya hari yang komisinya sudah diupload.
+     o.first: tanggal pertama iklan ini punya spend (dari seluruh data). o.kpi: batas CPC (0 = pakai S.cpc). */
+  function evalAd(days, S0, o) {
+    const S = Object.assign({}, DEF, S0 || {}); o = o || {};
+    const tx = S.tax / 100, t = { sp: 0, c: 0, lc: 0, net: 0 }, nt = (x) => (x.tx != null ? x.c - x.tx : x.c * (1 - tx));
+    days.forEach((x) => { t.sp += x.sp; t.c += x.c; t.lc += x.lc || 0; t.net += nt(x); });
+    t.p = t.net - t.sp; t.roi = t.sp > 0 ? t.p / t.sp * 100 : null;
+    const act = days.filter((x) => x.sp > 0); t.dn = act.length;
+    const dr = (x) => (nt(x) - x.sp) / x.sp * 100;
+    const l3 = act.slice(-3).map((x) => ({ d: x.d, roi: dr(x) })); t.l3 = l3;
+    const kpi = o.kpi > 0 ? o.kpi : S.cpc; t.kpi = kpi;
+    const rc = act.slice(-Math.max(1, S.cpcDays)), rcSp = rc.reduce((a, x) => a + x.sp, 0), rcLc = rc.reduce((a, x) => a + (x.lc || 0), 0);
+    t.cpcR = rcLc > 0 ? rcSp / rcLc : null; t.cpcN = rc.length;
+    const good = t.roi >= S.roi && t.p > 0; t.good = good; const lastD = act.length ? act[act.length - 1].d : ''; t.age = o.first && lastD && o.first <= lastD ? Math.round((Date.parse(lastD) - Date.parse(o.first)) / 864e5) + 1 : t.dn; t.test = t.age <= S.offDays; t.naikOk = good && !t.test;
+    const naik3 = S.trOn && t.test && l3.length === 3 && l3[0].roi < l3[1].roi && l3[1].roi < l3[2].roi && l3[2].roi >= S.trMin;
+    const a3 = act.slice(-3), a3sp = a3.reduce((v, x) => v + x.sp, 0), r3 = a3sp > 0 ? (a3.reduce((v, x) => v + nt(x), 0) - a3sp) / a3sp * 100 : null; t.r3 = r3;
+    const hi3 = r3 == null || r3 >= S.fDayRoi;
+    const force = t.age > S.fDays && l3.length >= 3 && !hi3 && t.roi < S.fRoi;
+    // testing gagal: N hari pertama (masa testing) setiap hari ROI <= tgRoi dan total spend >= tgSpend
+    const tN = act.slice(0, Math.max(1, S.offDays)), tSp = tN.reduce((a, x) => a + x.sp, 0);
+    const tgBad = S.tgOn && Math.round(t.roi) <= S.tgRoi && act.length >= S.offDays && tN.length >= S.offDays && tN.every((x) => Math.round(dr(x)) <= S.tgRoi) && Math.round(dr(act[act.length - 1])) <= S.tgRoi && tSp >= S.tgSpend;
+    const d1 = S.d1On && act.length === 1 && (!o.first || act[0].d === o.first) ? act[0] : null, d1roi = d1 ? dr(d1) : null;
+    const offOk = !t.test;
+    let rec;
+    if (t.sp <= 0) rec = { k: 'none', l: 'Tidak ada spend', why: '' };
+    else if (S.d1On && t.sp >= S.d1Spend && Math.round(t.roi) <= S.d1Roi) rec = { k: 'off', r: 'd1', l: 'Matikan (spend tanpa komisi)', why: `${act.length} hari data: total spend Rp${rp(t.sp)} ≥ Rp${rp(S.d1Spend)}, ROI ${R(t.roi)} ≤ ${S.d1Roi}%` };
+    else if (t.sp < S.minSpend) rec = { k: 'tunggu', l: 'Tunggu data', why: `Spend Rp${rp(t.sp)} < minimum Rp${rp(S.minSpend)}` };
+    else if (tgBad) rec = { k: 'off', r: 'testing', l: 'Matikan (testing gagal)', why: `${tN.length} hari testing ROI tiap hari ≤ ${S.tgRoi}%: ${tN.map((x) => R(dr(x))).join(' → ')}, spend Rp${rp(tSp)} ≥ Rp${rp(S.tgSpend)}` };
+    else if (naik3 && !good) rec = { k: 'tahan', l: 'Tahan (tren naik)', why: 'ROI naik 3 hari berturut-turut: ' + l3.map((x) => R(x.roi)).join(' → ') };
+    else if (force) rec = { k: 'off', r: 'wajib', l: 'Matikan (wajib)', why: `Berjalan ${t.age} hari, 3 hari terakhir ${l3.map((x) => R(x.roi)).join(' → ')} (gabungan ${R(r3)} < ${S.fDayRoi}%), ROI 7 hari ${R(t.roi)} < ${S.fRoi}%` };
+    else if (offOk && t.roi < 0 && t.sp >= S.stopSpend) rec = { k: 'off', r: 'rugi', l: 'Matikan (rugi)', why: `ROI ${R(t.roi)} dengan spend Rp${rp(t.sp)} ≥ batas STOP Rp${rp(S.stopSpend)}` };
+    else if (offOk && S.cpcOn && t.cpcR != null && t.roi < S.cpcRoi && t.cpcR > kpi) rec = { k: 'off', r: 'cpc', l: 'Matikan (ROI & CPC)', why: `ROI ${R(t.roi)} < ${S.cpcRoi}% dan CPC ${t.cpcN} hari terakhir Rp${rp(t.cpcR)} > batas Rp${rp(kpi)}` };
+    else if (good) rec = { k: 'bagus', l: t.naikOk ? 'Bagus' : 'Bagus (belum boleh naik)', why: `ROI ${R(t.roi)} ≥ target ${S.roi}%` + (t.naikOk ? '' : `, masih masa testing (naik budget mulai hari ke-${S.offDays + 1})`) };
+    else rec = { k: 'pantau', l: 'Pantau', why: t.test ? `Masa testing hari ke-${t.age} dari ${S.offDays} · ROI ${R(t.roi)}` : t.roi >= 0 ? `ROI ${R(t.roi)} di bawah target ${S.roi}%` : `ROI ${R(t.roi)}, spend belum mencapai batas STOP` };
+    t.rec = rec;
+    return t;
+  }
+  /* label lama Metshop (warna badge, ringkasan, export) */
+  function legacy(t) {
+    const k = t.rec.k;
+    if (k === 'off') return t.rec.r === 'wajib' ? 'MATIKAN' : 'STOP';
+    if (k === 'bagus') return t.naikOk ? 'SCALE' : 'MAINTAIN';
+    if (k === 'tahan') return 'TAHAN';
+    if (k === 'pantau') return t.roi > 0 ? 'MAINTAIN' : 'OPTIMIZE';
+    return 'TUNGGU';
+  }
+  /* akun iklan -> toko berdasarkan tanggal. v: 'tkId' (lama) atau [{from:'' | 'YYYY-MM-DD', tk}] urut naik. tanpa d = toko saat ini */
+  function periods(v) { if (!v) return []; if (typeof v === 'string') return [{ from: '', tk: v }]; return v.filter((p) => p && p.tk).slice().sort((a, b) => (a.from || '').localeCompare(b.from || '')); }
+  function tkAt(v, d) { let t = ''; for (const p of periods(v)) if (!p.from || !d || p.from <= d) t = p.tk; return t; }
+  /* apakah perubahan pemetaan toko mengubah toko di tanggal <= until? (untuk kunci data) */
+  function tkChanged(oldTK, newTK, until) {
+    if (!until) return null;
+    const o = oldTK || {}, n = newTK || {}, ol = (o.list || []), nl = (n.list || []);
+    const res = (TK, v, d) => { const t = tkAt(v, d), L = TK.list || []; return L.some((x) => x.id === t) ? t : (L[0] ? L[0].id : ''); };
+    if ((ol[0] || {}).id !== (nl[0] || {}).id) return 'toko utama';
+    if (ol.some((x) => !nl.some((y) => y.id === x.id))) return 'toko dihapus';
+    const accs = new Set([...Object.keys(o.acc || {}), ...Object.keys(n.acc || {})]);
+    for (const a of accs) {
+      const pts = new Set(['', ...periods((o.acc || {})[a]).map((p) => p.from), ...periods((n.acc || {})[a]).map((p) => p.from)]);
+      for (const d of pts) { if (d && d > until) continue; const q = d || '0000-00-00'; if (res(o, (o.acc || {})[a], q) !== res(n, (n.acc || {})[a], q)) return a; }
+    }
+    return null;
+  }
+  /* pajak komisi per bulan dari total komisi sebulan. m 1 = seluruhnya kena tarif lapisannya, 2 = progresif per lapisan.
+     B: [[dari, tarif%], ...] urut naik; batas bawah masuk lapisan di atasnya. */
+  function taxB(S) { const B = (S && Array.isArray(S.taxB) && S.taxB.length ? S.taxB : DEF.taxB).map((x) => [+x[0] || 0, +x[1] || 0]).sort((a, b) => a[0] - b[0]); if (B[0][0] > 0) B.unshift([0, 0]); return B; }
+  function taxOf(total, S) {
+    if (!(total > 0)) return 0;
+    if (S && S.taxM === 0) return total * (S.tax || 0) / 100;
+    const B = taxB(S);
+    if (S && +S.taxM === 1) { let r = 0; B.forEach((x) => { if (total >= x[0]) r = x[1]; }); return total * r / 100; }
+    let t = 0; B.forEach((x, i) => { const hi = i + 1 < B.length ? B[i + 1][0] : Infinity; if (total > x[0]) t += (Math.min(total, hi) - x[0]) * x[1] / 100; }); return t;
+  }
+  // rows: [{d, c, ...}], tkOf(row) -> toko. Hasil: fungsi rate(tk, d) = tarif efektif (pecahan) bulan itu.
+  function taxRates(rows, S, tkOf) {
+    const tot = {}; (rows || []).forEach((r) => { const k = (tkOf ? tkOf(r) : '') + '|' + String(r.d || '').slice(0, 7); tot[k] = (tot[k] || 0) + (+r.c || 0); });
+    const R = {}; Object.keys(tot).forEach((k) => { R[k] = tot[k] > 0 ? taxOf(tot[k], S) / tot[k] : 0; });
+    const first = taxOf(1, S);
+    return (tk, d) => { const k = (tk || '') + '|' + String(d || '').slice(0, 7); return k in R ? R[k] : first; };
+  }
+  const api = { DEF, RK, evalAd, taxOf, taxRates, taxB, legacy, periods, tkAt, tkChanged };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RULES = api;
+})(typeof self !== 'undefined' ? self : this);
+</script>
+<script>
 const DEF={aff:[],clk:[],ads:[]};
 const $=s=>document.querySelector(s),fmt=n=>(n<0?'-':'')+'Rp '+Math.round(Math.abs(n)).toLocaleString('id-ID'),nf=n=>Math.round(n).toLocaleString('id-ID'),pc=n=>n==null||!isFinite(n)?'–':Math.round(n)+'%',ld=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},sv=(k,v)=>{DIRTY=1;let ok=0;try{localStorage.setItem(k,JSON.stringify(v));ok=1}catch(e){try{localStorage.removeItem(k)}catch(x){}}idbSet(k,v).then(()=>setSt(1)).catch(()=>setSt(ok))};
 let _dbp=null,DIRTY=0;
@@ -100,7 +203,7 @@ const idb=()=>_dbp||(_dbp=new Promise((res,rej)=>{try{const q=indexedDB.open('sa
 idbSet=(k,v)=>idb().then(db=>new Promise((res,rej)=>{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);tx.oncomplete=res;tx.onerror=tx.onabort=()=>rej(tx.error)})),
 idbGet=k=>idb().then(db=>new Promise((res,rej)=>{const r=db.transaction('kv').objectStore('kv').get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})),
 setSt=ok=>{const e=document.getElementById('svb');if(e){e.textContent=ok?'💾 tersimpan di browser':'⚠️ data TIDAK tersimpan, gunakan Backup';e.style.color=ok?'var(--mu)':'var(--o)'}};
-let D=ld('sa_data',null)||JSON.parse(JSON.stringify(DEF)),OV=ld('sa_ov',{}),S=Object.assign({roi:50,minClick:50,minSpend:50000,minDays:3,cpm:8000,cpc:150,close:2,rate:2000,gagal:70,stopSpend:150000,tax:7.5,fDays:3,fDayRoi:50,fBad:2,fRoi:10,fProfit:20000,split:true},ld('sa_set',{})),F={p:'all',from:'',to:'',ad:'all',cs:'all',src:'all'},tab='dash',Q='',charts={},TS={},PG={},PT='',PEND=[],LOG=[];
+let D=ld('sa_data',null)||JSON.parse(JSON.stringify(DEF)),OV=ld('sa_ov',{}),S=(()=>{const o=ld('sa_set',{})||{};if(o.offDays===undefined){RULES.RK.forEach(k=>delete o[k]);['fBad','fProfit'].forEach(k=>delete o[k])}return Object.assign({minClick:50,cpm:8000,close:2,rate:2000,gagal:70,split:true},JSON.parse(JSON.stringify(RULES.DEF)),o)})(),F={p:'all',from:'',to:'',ad:'all',cs:'all',src:'all'},tab='dash',Q='',charts={},TS={},PG={},PT='',PEND=[],LOG=[];
 const nk=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
 function num(v){if(v==null)return NaN;let s=String(v).replace(/rp|\s/gi,'');if(!s)return NaN;const d=s.includes('.'),c=s.includes(',');if(d&&c)s=s.lastIndexOf(',')>s.lastIndexOf('.')?s.replace(/\./g,'').replace(',','.'):s.replace(/,/g,'');else if(c)s=/,\d{1,2}$/.test(s)?s.replace(',','.'):s.replace(/,/g,'');else if(d&&/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return parseFloat(s)}
 const MO={jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,aug:8,ags:8,sep:9,okt:10,oct:10,nov:11,des:12,dec:12},p2=n=>String(n).padStart(2,'0');
@@ -114,15 +217,14 @@ const o=OV[t];let st=b.conf>=100?'auto':b.conf?'pending':'none',ad=b.ad;if(o==='
 // ---- calc
 function range(){const all=[...D.aff,...D.clk,...D.ads].map(r=>r.d).sort();if(!all.length)return['',''];const mx=all[all.length-1],mn=all[0];let f=mn,t=mx;({today:()=>f=mx,yesterday:()=>f=t=addD(mx,-1),'7':()=>f=addD(mx,-6),'30':()=>f=addD(mx,-29),month:()=>f=mx.slice(0,8)+'01',all:()=>0,day:()=>{f=t=F.from||mx},custom:()=>{f=F.from||mn;t=F.to||mx}})[F.p]();if(F.p=='today')t=mx;return[f,t]}
 function calc(f,t,M){const inA=n=>ADSET?ADSET.has(n):F.na=='noad'?NC.has(n):(F.ad=='all'||n==F.ad),od=new Set((D.ord||[]).map(r=>r.d)),E={},g=n=>E[n]=E[n]||{name:n,src:new Set,sp:0,im:0,lc:0,c:0,o:0,k:0,days:new Set,dy:{},tags:new Set,noad:n[0]=='('},DY={},dd=d=>DY[d]=DY[d]||{d,sp:0,c:0,k:0,lc:0,im:0,o:0,cd:0,ck:0},ok=(d)=>d>=f&&d<=t,adOf=t=>M.out[t]?.use||'(tanpa iklan) '+t;const NC=new Set();if(!ADSET&&F.na=='noad'){const s={};D.aff.forEach(r=>{if(!ok(r.d)||(F.cs!='all'&&r.st!=F.cs))return;const n=adOf(r.t);if(n[0]=='(')s[n]=(s[n]||0)+r.c});Object.keys(s).forEach(n=>{if(s[n]>0)NC.add(n)})}
-D.ads.forEach(r=>{if(!ok(r.d)||(F.src!='all'&&r.s!=F.src)||!inA(r.a))return;const e=g(r.a);if(r.dv&&(!e.dvd||r.d>=e.dvd)){e.dv=r.dv;e.dvd=r.d}e.src.add(r.s);e.sp+=r.sp;e.im+=r.im;e.lc+=r.lc;if(r.sp>0)e.days.add(r.d);(e.dy[r.d]=e.dy[r.d]||{sp:0,c:0}).sp+=r.sp;dd(r.d).sp+=r.sp;dd(r.d).lc+=r.lc;dd(r.d).im+=r.im});
+const FIRST={};D.ads.forEach(r=>{if(r.sp>0&&(!FIRST[r.a]||r.d<FIRST[r.a]))FIRST[r.a]=r.d});D.ads.forEach(r=>{if(!ok(r.d)||(F.src!='all'&&r.s!=F.src)||!inA(r.a))return;const e=g(r.a);if(r.dv&&(!e.dvd||r.d>=e.dvd)){e.dv=r.dv;e.dvd=r.d}e.src.add(r.s);e.sp+=r.sp;e.im+=r.im;e.lc+=r.lc;if(r.sp>0)e.days.add(r.d);{const y=(e.dy[r.d]=e.dy[r.d]||{sp:0,c:0});y.sp+=r.sp;y.lc=(y.lc||0)+r.lc}dd(r.d).sp+=r.sp;dd(r.d).lc+=r.lc;dd(r.d).im+=r.im});
 D.aff.forEach(r=>{if(!ok(r.d)||(F.cs!='all'&&r.st!=F.cs))return;const n=adOf(r.t);if(!inA(n))return;if(F.src!='all'&&!E[n])return;const e=g(n);e.c+=r.c;(e.dy[r.d]=e.dy[r.d]||{sp:0,c:0}).c+=r.c;e.tags.add(r.t);dd(r.d).c+=r.c;if(r.dl!=null){dd(r.d).ck+=r.c;if(r.dl)dd(r.d).cd+=r.c}if(!od.has(r.d)){e.o+=r.o;dd(r.d).o+=r.o}});
 (D.ord||[]).forEach(r=>{if(!ok(r.d)||(F.cs!='all'&&r.st!=F.cs))return;const n=adOf(r.t);if(!inA(n))return;if(F.src!='all'&&!E[n])return;const e=g(n);e.o++;e.tags.add(r.t);dd(r.d).o++});
 D.clk.forEach(r=>{if(!ok(r.d))return;const n=adOf(r.t);if(!inA(n))return;if(F.src!='all'&&!E[n])return;const e=g(n);e.k+=r.n;e.tags.add(r.t);dd(r.d).k+=r.n});
 const R=Object.values(E).map(e=>{e.src=[...e.src].join(', ');e.dn=e.days.size;e.tx=e.c*S.tax/100;e.p=e.c-e.tx-e.sp;e.roi=e.sp>0?e.p/e.sp*100:null;e.roas=e.sp>0?(e.c-e.tx)/e.sp:null;e.clk=e.k||e.lc;e.epc=e.clk?e.c/e.clk:0;e.cpc=e.clk?e.sp/e.clk:0;
 e.st=e.sp<=0?'NOADS':(e.clk<S.minClick||e.sp<S.minSpend)?'INSUFFICIENT':(e.roi>=S.roi&&e.c-e.tx>e.sp)?'WINNER':e.roi>=0?'MONITOR':'LOSER';
-e.rec=e.st=='NOADS'||e.st=='INSUFFICIENT'?'TUNGGU':e.st=='WINNER'?(e.dn>=S.minDays?'SCALE':'MAINTAIN'):e.st=='MONITOR'?(e.roi>0?'MAINTAIN':'OPTIMIZE'):(e.sp>=S.stopSpend?'STOP':'OPTIMIZE');
-const l3=Object.keys(e.dy).filter(d=>e.dy[d].sp>0).sort().slice(-3).map(d=>{const y=e.dy[d];return{d,roi:(y.c*(1-S.tax/100)-y.sp)/y.sp*100}}),bad3=l3.filter(x=>x.roi<S.roi).length,hi3=l3.some(x=>x.roi>S.fDayRoi);e.l3=l3;e.force=e.sp>0&&e.dn>S.fDays&&l3.length>=3&&!hi3&&bad3>=S.fBad&&(e.roi<S.fRoi||e.p<S.fProfit);
-if(e.force){e.rec='MATIKAN';e.why='WAJIB MATIKAN: data '+e.dn+' hari, 3 hari terakhir tidak ada ROI > '+S.fDayRoi+'% ('+bad3+' dari 3 hari jelek), ROI total '+e.roi.toFixed(1)+'% / profit '+Math.round(e.p).toLocaleString('id-ID')+' di bawah batas'}return e});
+const ru=RULES.evalAd(Object.keys(e.dy).sort().map(d=>({d,sp:e.dy[d].sp,c:e.dy[d].c,lc:e.dy[d].lc||0})),S,{first:FIRST[e.name]});e.ru=ru;e.l3=ru.l3;e.rec=RULES.legacy(ru);e.why=ru.rec.l+(ru.rec.why?': '+ru.rec.why:'');e.force=ru.rec.r==='wajib';if(e.force)e.why='WAJIB MATIKAN: '+ru.rec.why;
+return e});
 const T=R.reduce((a,e)=>(a.sp+=e.sp,a.c+=e.c,a.tx+=e.tx,a.k+=e.clk,a.o+=e.o,a.im+=e.im,a),{sp:0,c:0,tx:0,k:0,o:0,im:0});T.net=T.c-T.tx;T.p=T.net-T.sp;T.roi=T.sp?T.p/T.sp*100:null;T.roas=T.sp?T.net/T.sp:null;return{R,T,days:Object.values(DY).sort((a,b)=>a.d<b.d?-1:1)}}
 // ---- ui helpers
 const hit=s=>!Q||s.toLowerCase().includes(Q);
@@ -162,7 +264,7 @@ const tp=[...ex,...C.R.filter(e=>e.noad)].sort((a,b)=>b.c-a.c).slice(0,10);ch('c
 function unit(C){const g=(a,b,m)=>b?a/b*m:null,ok=(v,good,f)=>v==null?'–':`<span class="${good?'up':'dn'}">${f(v)}</span>`;
 const LDU=C.R.flatMap(e=>Object.keys(e.dy).filter(d=>e.dy[d].sp>0)).sort().pop()||'';const rows=C.R.filter(e=>!e.noad&&hit(e.name)).map(e=>{const cpm=g(e.sp,e.im,1000),cpcm=g(e.sp,e.lc,1),mk=e.lc,ks=e.k,mask=g(ks,mk,100),gagal=Math.max(0,mk-ks),bk=g(e.sp,ks,1),cpms=g(e.sp,ks,1000),cr=g(e.o,mk,100),ckm=g(e.c,mk,1),cks=g(e.c,ks,1),ideal=ckm==null?null:ckm*(1-S.tax/100)/(1+S.roi/100),rate=g(e.c,e.o,1),s=[];
 if(cpm!=null&&cpm>S.cpm)s.push('CPM tinggi, ganti kreatif/audiens');if(cpcm!=null&&cpcm>S.cpc)s.push('CPC tinggi, perkuat hook/CTA');if(mask!=null&&mask<S.gagal)s.push('klik gagal banyak, cek kecepatan/redirect link');if(cr!=null&&cr<S.close)s.push('closing rendah, evaluasi produk/harga');if(rate!=null&&rate<S.rate)s.push('komisi/pesanan kecil, cari produk komisi lebih tinggi');if(ideal!=null&&cpcm>ideal)s.push('CPC di atas CPC ideal');if(!s.length)s.push('metrik sehat');
-return{...e,onf:e.dv?({active:'ON',inactive:'OFF',paused:'OFF',not_delivering:'OFF',recently_rejected:'DITOLAK',rejected:'DITOLAK'}[e.dv]||e.dv.toUpperCase()):LDU&&e.dy[LDU]&&e.dy[LDU].sp>0?'ON':'OFF',cpm,cpcm,mk,ks,mask,gagal,bk,cpms,cr,ckm,cks,ideal,rate,roiS:e.roi==null?'NOADS':e.roi>=S.roi?'WINNER':e.roi>=0?'MONITOR':'LOSER',saran:(e.force?e.why+' | ':'')+e.rec+': '+s.join('; ')}});
+return{...e,onf:e.dv?({active:'ON',inactive:'OFF',paused:'OFF',not_delivering:'OFF',recently_rejected:'DITOLAK',rejected:'DITOLAK'}[e.dv]||e.dv.toUpperCase()):LDU&&e.dy[LDU]&&e.dy[LDU].sp>0?'ON':'OFF',cpm,cpcm,mk,ks,mask,gagal,bk,cpms,cr,ckm,cks,ideal,rate,roiS:e.roi==null?'NOADS':e.roi>=S.roi?'WINNER':e.roi>=0?'MONITOR':'LOSER',saran:e.why+' | '+s.join('; ')}});
 const r0=v=>fmt(v);$('#v-unit').innerHTML=`<div class="card"><b>Performa per Ad Unit</b> <span class="mu">Hijau = sesuai target (CPM &lt; ${nf(S.cpm)}, CPC &lt; ${nf(S.cpc)}, closing &gt; ${S.close}%, rate pesanan &gt; ${nf(S.rate)}, klik masuk &gt; ${S.gagal}%, ROI ≥ ${S.roi}%). Target bisa diubah di Pengaturan. Status Iklan dibaca dari kolom &quot;Penayangan iklan&quot; di CSV Meta (ON = active, OFF = inactive / not_delivering, DITOLAK = rejected). Jika kolom itu tidak ada, ON/OFF = ada/tidak ada spend pada ${LDU||'-'}.</span>${tbl('unit',[{k:'name',l:'Ad Unit',st:1,w:150},{k:'onf',l:'Status Iklan',f:(v,r)=>'<span class="bg '+(v=='ON'?'WINNER':'LOSER')+'" title="'+(r.dv?'Penayangan iklan (CSV Meta): '+r.dv+(r.dvd?' · data '+r.dvd:''):(v=='ON'?'Ada':'Tidak ada')+' spend pada '+(LDU||'-'))+'">'+v+'</span>'},{k:'sp',l:'Spend',n:1,f:r0,st:1,w:120,sl:1},{k:'cpm',l:'CPM Meta',n:1,f:(v)=>ok(v,v<=S.cpm,r0)},{k:'mk',l:'Klik Meta',n:1,f:nf},{k:'cpcm',l:'CPC Meta',n:1,f:v=>ok(v,v<=S.cpc,r0)},{k:'ks',l:'Klik Shopee',n:1,f:nf},{k:'mask',l:'% Masuk',n:1,f:v=>ok(v,v>=S.gagal,x=>x.toFixed(0)+'%')},{k:'gagal',l:'Klik Gagal',n:1,f:nf},{k:'bk',l:'Biaya/Klik Meta*',n:1,f:v=>v==null?'–':r0(v)},{k:'cpms',l:'CPM Shopee*',n:1,f:v=>v==null?'–':r0(v)},{k:'o',l:'Pesanan',n:1,f:nf},{k:'cr',l:'Closing Rate',n:1,f:v=>ok(v,v>=S.close,x=>x.toFixed(2)+'%')},{k:'c',l:'Komisi',n:1,f:r0},{k:'ckm',l:'Komisi/Klik Meta',n:1,f:v=>v==null?'–':r0(v)},{k:'cks',l:'Komisi/Klik Shopee',n:1,f:v=>v==null?'–':r0(v)},{k:'p',l:'Profit',n:1,f:v=>ok(v,v>=0,r0)},{k:'roi',l:'ROI',n:1,f:v=>ok(v,v>=S.roi,pc)},{k:'roiS',l:'Status ROI',f:badge},{k:'st',l:'Status Kampanye',f:badge},{k:'ideal',l:'CPC Ideal',n:1,f:v=>v==null?'–':r0(v)},{k:'rate',l:'Rate Pesanan',n:1,f:v=>ok(v,v>=S.rate,r0)},{k:'saran',l:'Saran',f:v=>`<span title="${String(v).replace(/"/g,'&quot;')}" style="display:inline-block;max-width:420px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle">${v}</span>`}],rows.sort((a,b)=>b.p-a.p),20)}<p class="mu">* Biaya/Klik Meta = spend ÷ klik Shopee (biaya riil per klik yang masuk); CPM Shopee = biaya per 1.000 klik Shopee; Closing = pesanan ÷ klik Meta; CPC Ideal = komisi/klik Meta ÷ (1 + target ROI); Rate Pesanan = komisi ÷ jumlah pesanan.</p></div>`}
 function prod(C,M,f,t){const TG=[...new Set(D.aff.filter(r=>r.d>=f&&r.d<=t).map(r=>r.t))].sort();if(PT&&!TG.includes(PT))PT='';const spT={};C.R.forEach(e=>e.tags.forEach(x=>spT[x]=(spT[x]||0)+e.sp/e.tags.size));const cT={},P={};D.aff.forEach(r=>{if(r.d<f||r.d>t||(F.cs!='all'&&r.st!=F.cs)||(PT&&r.t!=PT))return;cT[r.t]=(cT[r.t]||0)+r.c;const p=P[r.p]=P[r.p]||{name:r.p,c:0,o:0,sp:0,tags:new Set};p.c+=r.c;p.o+=r.o;p.tags.add(r.t)});
 D.aff.forEach(r=>{if(r.d<f||r.d>t||(F.cs!='all'&&r.st!=F.cs)||(PT&&r.t!=PT))return;P[r.p].sp+=cT[r.t]?(spT[r.t]||0)*r.c/cT[r.t]:0});
@@ -209,8 +311,8 @@ if(n)n.textContent=!L.length?'· tidak ada tag dengan spend di periode ini':all>
 const sets=L.map((e,i)=>({label:e.name,data:days.map(d=>{const y=e.dy[d];return y&&y.sp>0?+((y.c*tx-y.sp)/y.sp*100).toFixed(1):null}),borderColor:PAL[i],backgroundColor:PAL[i],borderWidth:2,pointRadius:4,pointHoverRadius:6,tension:0,spanGaps:false}));
 if(L.length)sets.push({label:'Target ROI '+S.roi+'%',data:days.map(()=>S.roi),borderColor:dk?'#9c9c9c':'#666666',borderDash:[6,4],borderWidth:1.5,pointRadius:0,pointHoverRadius:0});
 ch('mtroi',{type:'line',data:{labels:days.map(d=>d.slice(5)),datasets:sets},options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:true,position:'bottom',labels:{usePointStyle:true,boxWidth:8}},tooltip:{callbacks:{label:c=>' '+c.dataset.label+': '+(c.raw==null?'–':c.raw.toLocaleString('id-ID')+'%')}}},scales:{y:{ticks:{callback:v=>v+'%'},grid:{color:c=>c.tick.value===0?(dk?'#666':'#999'):(dk?'rgba(255,255,255,.06)':'rgba(0,0,0,.06)')}},x:{grid:{display:false}}}}})}
-function mday(M,f,t){MT=new Set([...MT].filter(n=>NAMES.includes(n)));const esc=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;');const CA=(()=>{ADSET=new Set(NAMES);try{return calc(f,t,M).R}catch(x){return[]}finally{ADSET=null}})(),FM=new Set(CA.filter(e=>e.force).map(e=>e.name)),FR=new Set(CA.filter(e=>e.roi!=null&&e.roi>100).map(e=>e.name));const ZR=new Set((()=>{const nz=new Set(CA.filter(e=>e.sp>0||Math.abs(e.p)>0.5).map(e=>e.name));return NAMES.filter(n=>!nz.has(n))})());ADSET=MT.size?MT:new Set(['\u0000']);let C2;try{C2=calc(f,t,M)}finally{ADSET=null}
-let bn='';if(MT.size){const dd=C2.days.filter(x=>x.sp>0),v=fchk(C2.days,dd.length,C2.T.roi,C2.T.p),rs=v.l3.map(x=>x.d.slice(5)+' '+pc(x.roi)).join(' · ');if(v.force)bn=`<div style="border:2px solid var(--r);background:rgba(229,72,77,.12);border-radius:10px;padding:10px 14px;margin:8px 0"><b style="color:var(--r)">⛔ WAJIB DIMATIKAN</b><br><span class="mu">3 hari terakhir: ${rs}. ${v.bad} dari 3 hari jelek (ROI &lt; ${S.roi}%), tidak ada hari ROI &gt; ${S.fDayRoi}%. ROI total ${pc(v.roi)}, profit ${fmt(v.p)}.</span></div>`;else{const why=v.dn<=S.fDays?'data baru '+v.dn+' hari (syarat: lebih dari '+S.fDays+')':v.hi?'ada hari dengan ROI di atas '+S.fDayRoi+'%':v.bad<S.fBad?'hanya '+v.bad+' dari 3 hari terakhir yang jelek (syarat: '+S.fBad+')':'ROI total '+pc(v.roi)+' dan profit '+fmt(v.p)+' di atas batas';bn=`<div style="border:1px solid var(--bd);border-radius:10px;padding:8px 14px;margin:8px 0"><b style="color:var(--g)">✓ Belum wajib dimatikan</b> <span class="mu">· ${why}</span></div>`}}
+function mday(M,f,t){MT=new Set([...MT].filter(n=>NAMES.includes(n)));const esc=x=>String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;');const CA=(()=>{ADSET=new Set(NAMES);try{return calc(f,t,M).R}catch(x){return[]}finally{ADSET=null}})(),FM=new Set(CA.filter(e=>e.ru&&e.ru.rec.k==='off').map(e=>e.name)),FR=new Set(CA.filter(e=>e.roi!=null&&e.roi>100).map(e=>e.name));const ZR=new Set((()=>{const nz=new Set(CA.filter(e=>e.sp>0||Math.abs(e.p)>0.5).map(e=>e.name));return NAMES.filter(n=>!nz.has(n))})());ADSET=MT.size?MT:new Set(['\u0000']);let C2;try{C2=calc(f,t,M)}finally{ADSET=null}
+let bn='';if(MT.size){const fs=D.ads.filter(r=>r.sp>0&&MT.has(r.a)).map(r=>r.d).sort()[0],v=RULES.evalAd(C2.days.map(x=>({d:x.d,sp:x.sp,c:x.c,lc:x.lc||0})),S,{first:fs}),rc=v.rec,rs=v.l3.length?'3 hari terakhir: '+v.l3.map(x=>x.d.slice(5)+' '+pc(x.roi)).join(' · ')+'. ':'',col=rc.k=='bagus'?'var(--g)':rc.k=='tahan'?'#1c4fa1':'var(--mu)';if(rc.k=='off')bn=`<div style="border:2px solid var(--r);background:rgba(229,72,77,.12);border-radius:10px;padding:10px 14px;margin:8px 0"><b style="color:var(--r)">⛔ ${esc(rc.l).toUpperCase()}</b><br><span class="mu">${esc(rc.why)}. ${rs}</span></div>`;else bn=`<div style="border:1px solid var(--bd);border-radius:10px;padding:8px 14px;margin:8px 0"><b style="color:${col}">${rc.k=='bagus'?'✓ ':''}${esc(rc.l)}</b> <span class="mu">· ${esc(rc.why||'belum ada spend')}</span></div>`}
 const ex=`<p class="mu" style="margin:8px 0 4px">Centang satu atau lebih iklan/tag. Angka harian di bawah adalah gabungan semua yang dicentang. ${MT.size?'Terpilih: <b>'+MT.size+'</b>':'Belum ada yang dipilih.'}</p><div style="margin:6px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center"><input id="mt-q" type="search" placeholder="Cari tag… (koma = atau)" value="${esc(MQ).replace(/"/g,'&quot;')}" style="min-width:220px;flex:0 1 280px" autocomplete="off"> <button class="btn s" id="mt-all">Pilih semua</button> <button class="btn s" id="mt-none">Kosongkan</button> <span class="mu" id="mt-qn"></span></div><div style="margin-bottom:10px">${[...NAMES.filter(n=>!ZR.has(n)),...NAMES.filter(n=>ZR.has(n))].map(n=>`<label class="mtg" data-mtl="${encodeURIComponent(n)}" style="display:inline-flex;gap:5px;align-items:center;padding:4px 10px;border:1px solid ${FM.has(n)?'var(--r)':'var(--bd)'};border-radius:999px;cursor:pointer;margin:3px 4px 3px 0${ZR.has(n)?';text-decoration:line-through;opacity:.55':''}"><input type="checkbox" data-mt="${encodeURIComponent(n)}" ${MT.has(n)?'checked':''}> ${FM.has(n)?'⛔ ':''}${FR.has(n)?'🔥 ':''}${esc(n)}</label>`).join('')}</div>${bn}${MT.size?'<div style="margin:10px 0 14px"><b>Grafik ROI per tag</b> <span class="mu" id="mtroi-n"></span><div style="position:relative;height:280px;margin-top:6px"><canvas id="mtroi"></canvas></div></div>':''}`;
 dayView(MT.size?C2:{days:[]},'mday','Laporan Harian Multi-Tag',ex);mtf();mtChart(CA)}
 function day(C){dayView(C,'day','Laporan Harian','')}
@@ -242,7 +344,26 @@ if(p.ty=='aff'){finMerge(p);const g={};out.forEach(r=>{const k=r.d+'|'+r.t+'|'+r
 else if(p.ty=='clk'){const g={};out.forEach(r=>{const k=r.d+'|'+r.t+'|'+r.pf;g[k]=g[k]||{d:r.d,t:r.t,pf:r.pf,n:0};g[k].n++});rows=Object.values(g);D.clk=D.clk.filter(r=>!days.has(r.d)).concat(rows)}
 else{const g={};out.forEach(r=>{const k=r.d+'|'+r.a+'|'+r.s,e=g[k]=g[k]||{d:r.d,a:r.a,s:r.s,sp:0,im:0,lc:0};e.sp+=r.sp;e.im+=r.im;e.lc+=r.lc;if(r.dv)e.dv=r.dv});rows=Object.values(g);const src=rows[0]?.s;D.ads=D.ads.filter(r=>!(days.has(r.d)&&r.s==src)).concat(rows)}
 sv('sa_data',D);const sm=p.ty=='aff'?'Total komisi '+fmt(out.reduce((a,r)=>a+r.c,0)):p.ty=='ads'?'Total spend '+fmt(out.reduce((a,r)=>a+r.sp,0)):'Total klik '+nf(out.length);p.msg=`✅ Selesai: ${out.length} baris valid → ${rows.length} baris harian, ${days.size} hari diganti/ditambah. Dilewati: ${bad} tidak valid, ${dup} duplikat, ${can} dibatalkan/belum dibayar. <b>${sm}</b>`;p.done=1;LOG.push(p.file.name+': '+p.msg);render()}
-function sett(){const f=[['roi','Target ROI (%)'],['minClick','Minimum klik'],['minSpend','Minimum spend (Rp)'],['minDays','Minimum hari data'],['stopSpend','Batas spend untuk STOP (Rp)'],['fDays','Wajib mati: data lebih dari (hari)'],['fDayRoi','Wajib mati: tidak ada hari ROI di atas (%)'],['fBad','Wajib mati: min. hari jelek dari 3 hari terakhir'],['fRoi','Wajib mati: ROI total di bawah (%)'],['fProfit','Wajib mati: profit di bawah (Rp)'],['tax','Pajak affiliate (% dari komisi)'],['cpm','Batas CPM Meta (Rp, di bawah = bagus)'],['cpc','Batas CPC Meta (Rp, di bawah = bagus)'],['close','Closing rate minimum (%)'],['rate','Rate pesanan minimum (Rp komisi/pesanan)'],['gagal','Minimum % klik Meta yang masuk Shopee']];$('#v-set').innerHTML=`<div class="card"><b>Pengaturan KPI & Matching</b><div class="f" style="margin-top:10px">${f.map(([k,l])=>`<div><label>${l}</label><input type="number" step="any" data-s="${k}" value="${S[k]}"></div>`).join('')}<div><label><input type="checkbox" id="sp" ${S.split?'checked':''}> Tag klik: ambil bagian sebelum "-" (format tag-akun-platform)</label></div></div><p class="mu">Perubahan langsung diterapkan. Mata uang IDR, zona waktu Asia/Jakarta.</p></div>`}
+function sett(){const inp=([k,l])=>`<div><label>${l}</label><input type="number" step="any" data-s="${k}" value="${S[k]}"></div>`,ck=(k,l)=>`<div style="grid-column:1/-1"><label><input type="checkbox" data-sc="${k}" ${S[k]!==false?'checked':''}> ${l}</label></div>`,h=t=>`<h3 style="grid-column:1/-1;margin:14px 0 0;font-size:14px">${t}</h3>`;
+$('#v-set').innerHTML=`<div class="card"><b>🧪 Aturan masa testing</b><p class="mu">Berlaku untuk setiap iklan selama masa testing, dihitung dari hari pertama iklan itu punya spend. Aturan sama dengan Metshop.</p><div class="f" style="margin-top:10px">
+${inp(['offDays','Masa testing (hari)'])}${inp(['minSpend','Belum dinilai sebelum spend ≥ (Rp)'])}
+${h('1 · Spend tanpa komisi')}${ck('d1On','Aktif: matikan iklan (masa testing maupun berjalan) kalau')}${inp(['d1Spend','total spend ≥ (Rp)'])}${inp(['d1Roi','dan ROI total ≤ (%)'])}
+${h('2 · Testing gagal')}${ck('tgOn','Aktif: matikan kalau selama masa testing setiap hari')}${inp(['tgRoi','ROI tiap hari ≤ (%)'])}${inp(['tgSpend','dan total spend ≥ (Rp)'])}
+${h('3 · Tahan (tren naik)')}${ck('trOn','Aktif: jangan matikan kalau ROI naik 3 hari berturut-turut')}${inp(['trMin','dan ROI hari terakhir ≥ (%)'])}
+${h('4 · Setelah masa testing')}<div class="mu" style="grid-column:1/-1;margin:0">Aturan rugi, ROI &amp; CPC, dan status <b>Bagus (boleh naik budget)</b> baru berlaku mulai hari ke-${(+S.offDays||3)+1}.</div></div></div>
+<div class="card"><b>📈 Aturan iklan berjalan</b><p class="mu">Berlaku setelah masa testing. ROI dihitung dari periode yang dipilih di filter, setelah pajak.</p><div class="f" style="margin-top:10px">
+${inp(['roi','Target ROI (%)'])}
+${h('5 · Matikan (wajib)')}<div class="mu" style="grid-column:1/-1;margin:0 0 4px">Matikan kalau ROI gabungan 3 hari terakhir (spend &amp; komisi dijumlah) di bawah batas <b>dan</b> ROI periode di bawah batas. Satu hari bagus tidak cukup menutupi hari-hari jelek.</div>${inp(['fDays','Data lebih dari (hari)'])}${inp(['fDayRoi','ROI gabungan 3 hari terakhir di bawah (%)'])}${inp(['fRoi','dan ROI periode di bawah (%)'])}
+${h('6 · Matikan (rugi)')}${inp(['stopSpend','ROI minus dan spend ≥ (Rp)'])}
+${h('7 · Matikan (ROI & CPC)')}${ck('cpcOn','Aktif: matikan kalau ROI rendah dan CPC mahal')}${inp(['cpcRoi','ROI periode di bawah (%)'])}${inp(['cpcDays','CPC dari … hari terakhir'])}${inp(['cpc','Batas CPC (Rp), juga dipakai warna CPC Meta'])}
+</div><p class="mu">Urutan penilaian iklan: spend tanpa komisi → belum dinilai → testing gagal → tahan → wajib → rugi → ROI &amp; CPC → bagus → pantau.</p></div>
+${rstCard()}
+<div class="card"><b>KPI & Matching</b><div class="f" style="margin-top:10px">${[['tax','Pajak affiliate (% dari komisi)'],['minClick','Minimum klik (status)'],['cpm','Batas CPM Meta (Rp, di bawah = bagus)'],['close','Closing rate minimum (%)'],['rate','Rate pesanan minimum (Rp komisi/pesanan)'],['gagal','Minimum % klik Meta yang masuk Shopee']].map(inp).join('')}<div><label><input type="checkbox" id="sp" ${S.split?'checked':''}> Tag klik: ambil bagian sebelum "-" (format tag-akun-platform)</label></div></div><p class="mu">Perubahan langsung diterapkan. Mata uang IDR, zona waktu Asia/Jakarta.</p></div>`}
+const MRK=['offDays','minSpend','d1On','d1Spend','d1Roi','tgOn','tgRoi','tgSpend','trOn','trMin','roi','fDays','fDayRoi','fRoi','stopSpend','cpcOn','cpcRoi','cpcDays','cpc'];let RST=false;
+function rstCard(){const D=RULES.DEF,L={offDays:'Masa testing',minSpend:'Belum dinilai sebelum spend',d1On:'1 · aktif',d1Spend:'1 · total spend',d1Roi:'1 · ROI total',tgOn:'2 · aktif',tgRoi:'2 · ROI tiap hari',tgSpend:'2 · total spend',trOn:'3 · aktif',trMin:'3 · ROI hari terakhir',roi:'Target ROI',fDays:'5 · data lebih dari',fDayRoi:'5 · ROI gabungan 3 hari',fRoi:'5 · ROI periode',stopSpend:'6 · batas STOP',cpcOn:'7 · aktif',cpcRoi:'7 · ROI periode',cpcDays:'7 · CPC dari … hari',cpc:'7 · batas CPC'},v=x=>x===true?'aktif':x===false?'mati':typeof x=='number'&&Math.abs(x)>=1000?x.toLocaleString('id-ID'):x;
+ const df=MRK.filter(k=>typeof D[k]=='boolean'?(S[k]!==false)!==D[k]:String(S[k]===undefined?D[k]:+S[k])!==String(D[k]));
+ return`<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span class="mu">${df.length?`<b>${df.length} aturan</b> berbeda dari default Metshop.`:'Semua aturan masih sama dengan default Metshop.'}</span><button class="btn s" data-rst ${df.length?'':'disabled'}>↺ Kembalikan ke aturan default</button></div>${RST&&df.length?`<div style="margin-top:10px;border:1px solid var(--bd);border-radius:10px;padding:10px 14px"><b>Kembalikan ${df.length} aturan ini?</b><ul style="margin:6px 0 10px;padding-left:18px">${df.map(k=>`<li>${L[k]||k}: <s>${v(S[k])}</s> → <b>${v(D[k])}</b></li>`).join('')}</ul><p class="mu" style="margin:0 0 8px">Pajak dan KPI tidak berubah.</p><button class="btn s" data-rstno>Batal</button> <button class="btn p s" data-rstgo>Ya, kembalikan</button></div>`:''}</div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-rst],[data-rstno],[data-rstgo]');if(!b)return;if(b.hasAttribute('data-rstgo')){MRK.forEach(k=>S[k]=RULES.DEF[k]);sv('sa_set',S);RST=false}else RST=b.hasAttribute('data-rst');render()});
 
 // ---- finance (satu import: baris pesanan lengkap disimpan di D.fin, tampil di iframe tertanam)
 const FKM={id:'idpemesanan',status:'statuspesanan',tO:'waktupemesanan',tD:'waktuterselesaikan',tK:'waktuklik',net:'komisibersihaffiliate',tot:'totalkomisiperpesanan',buy:'nilaipembelian',ref:'jumlahpengembaliandana',prod:'namabarang',shop:'namatoko',item:'idbarang',cat:'l1kategoriglobal',offer:'tipepenawaran',plat:'platform',ctype:'contenttype',otype:'tipepesanan',t1:'taglink1',t2:'taglink2',t3:'taglink3',t4:'taglink4',t5:'taglink5'};
@@ -265,7 +386,7 @@ let CF=0;
 function demo(){const E=new Date().toISOString().slice(0,10),ads=[['Promo Skincare',60000,'skincare'],['Promo Gadget',120000,'gadget'],['Promo Dapur',90000,'dapur']];let q=7;const r=()=>(q=(q*9301+49297)%233280)/233280;D={aff:[],clk:[],ads:[]};
 for(let i=13;i>=0;i--){const d=addD(E,-i);ads.forEach(([a,b,t],j)=>{const sp=b*(.8+r()*.4),lc=Math.round(sp/(120+j*60)),k=Math.round(lc*(.75+r()*.2)),o=Math.round(k*(.012+r()*.03*(2-j*.6))),c=o*(3000+j*1500+r()*2000);D.ads.push({d,a,s:'Demo',sp:Math.round(sp),im:lc*40,lc});D.clk.push({d,t,n:k});if(o)D.aff.push({d,t,p:'Produk '+a,st:o%2?'Selesai':'Tertunda',c:Math.round(c),o})})}sv('sa_data',D)}
 document.addEventListener('change',e=>{const t=e.target,d=t.dataset;if(t.id=='rsf'){const f=t.files[0];if(!f)return;const fr=new FileReader();fr.onload=()=>{try{const j=JSON.parse(fr.result);if(!j.D||!j.D.aff||!j.D.ads)throw 0;D=j.D;OV=j.OV||{};Object.assign(S,j.S||{});sv('sa_data',D);sv('sa_ov',OV);sv('sa_set',S);LOG=['Backup dipulihkan: '+f.name];tab='dash'}catch(x){LOG=['File backup tidak valid.']}render()};fr.readAsText(f);return}if(t.id=='fp')F.p=t.value;else if(t.id=='ff')F.from=t.value;else if(t.id=='ft')F.to=t.value;else if(t.id=='fa'){F.ad=t.value;F.na='all'}else if(t.id=='fn'){F.na=t.value;if(t.value=='noad')F.ad='all'}else if(t.id=='fs'){F.src=t.value;if(F.src!='all'&&F.ad!='all'&&!D.ads.some(r=>r.s==F.src&&r.a==F.ad))F.ad='all'}else if(t.id=='fc')F.cs=t.value;
-else if(t.id=='rps'){RPS=+t.value;PG.ads=0}else if(d.mt!=null){const n=decodeURIComponent(d.mt);t.checked?MT.add(n):MT.delete(n)}else if(d.mp!=null){OV[d.mp]=t.value?{ad:t.value}:'ignore';sv('sa_ov',OV)}else if(d.pi!=null){PEND[+d.pi].m[d.pk]=t.value;return}else if(d.s){S[d.s]=+t.value;sv('sa_set',S)}else if(t.id=='sp'){S.split=t.checked;sv('sa_set',S)}else return;render()});
+else if(t.id=='rps'){RPS=+t.value;PG.ads=0}else if(d.mt!=null){const n=decodeURIComponent(d.mt);t.checked?MT.add(n):MT.delete(n)}else if(d.mp!=null){OV[d.mp]=t.value?{ad:t.value}:'ignore';sv('sa_ov',OV)}else if(d.pi!=null){PEND[+d.pi].m[d.pk]=t.value;return}else if(d.sc){S[d.sc]=t.checked;sv('sa_set',S)}else if(d.s){S[d.s]=+t.value;sv('sa_set',S)}else if(t.id=='sp'){S.split=t.checked;sv('sa_set',S)}else return;render()});
 {const th=ld('sa_theme',null);if(th)document.documentElement.dataset.theme=th;if(ld('sa_fw','0')=='1')document.documentElement.dataset.fw='1'}
 
 try{if(localStorage.getItem('sa_sb')=='1')document.body.classList.add('sbh')}catch(e){}
